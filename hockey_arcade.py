@@ -1,6 +1,14 @@
 """
 Mutant Hockey League - true arcade-style real-time hockey, mutant-monster edition.
 Control a skater (WASD/arrows, or touch), shoot with Space, play 3 periods against an AI team.
+
+Tester update (VEX, Game Test Lab, 4.2/10): puck arrow + goal-direction cue +
+camera pull-back for chase-camera readability; locked keyboard/gamepad bindings
+shown on title and pause (touch controls only in the pygbag/browser build);
+scoreboard/period clock/period indicator, full-time result screen, golden-goal
+overtime then a best-of-3 shootout; 3v3 skaters + goalie per side, passing (Q)
+and player-switching (Tab) with a controlled-skater marker; Rookie/Pro/Mutant
+difficulty and a rematch/next-match flow.
 """
 import asyncio
 import math
@@ -192,6 +200,51 @@ TEAM_AWAY_LIGHT = (225, 100, 95)
 TEAM_AWAY_DARK = (130, 30, 35)
 
 PERIOD_SECONDS = 60  # arcade-length period
+
+# ---------- team size, difficulty, match format (VEX tester fixes) ----------
+# Team size is fixed and stated here and in the README: 3 skaters + 1 goalie
+# per side (3v3 skaters, 4v4 including goalies). Rink size and passing ranges
+# are tuned for that size; changing it means re-tuning PICKUP/STEAL radii too.
+TEAM_SKATERS = 3  # skaters per side, not counting the goalie
+
+DIFFICULTIES = {
+    "Rookie": {"ai_speed": 0.85, "ai_shot": 0.75, "goalie_save": 0.40,
+               "ai_shoot_chance": 0.012, "ai_check_chance": 0.008, "ai_steal": 0.8},
+    "Pro":    {"ai_speed": 1.0,  "ai_shot": 1.0,  "goalie_save": 0.55,
+               "ai_shoot_chance": 0.02,  "ai_check_chance": 0.015, "ai_steal": 1.0},
+    "Mutant": {"ai_speed": 1.15, "ai_shot": 1.25, "goalie_save": 0.68,
+               "ai_shoot_chance": 0.03,  "ai_check_chance": 0.025, "ai_steal": 1.25},
+}
+DIFFICULTY_ORDER = ["Rookie", "Pro", "Mutant"]
+DEFAULT_DIFFICULTY = "Pro"
+OT_SECONDS = 60  # golden-goal overtime; still tied -> best-of-3 shootout
+SHOOTOUT_ROUNDS = 3
+
+# Locked PC control bindings (keyboard + gamepad). Shown on the title and
+# pause screens; the same table is in the README. Touch controls are NOT
+# part of this table: they exist only in the pygbag/browser build.
+KEY_BINDINGS = [
+    ("WASD / Arrows", "Skate"),
+    ("Shift", "Sprint"),
+    ("Space", "Shoot"),
+    ("Q", "Pass to teammate"),
+    ("Tab", "Switch controlled skater"),
+    ("E or F", "Deke"),
+    ("C", "Check"),
+    ("Ctrl", "Strafe (face the puck while moving)"),
+    ("P", "Pause"),
+    ("Esc", "Quit"),
+]
+GAMEPAD_BINDINGS = [
+    ("Left stick / D-pad", "Skate"),
+    ("A (button 0)", "Shoot"),
+    ("X (button 2)", "Pass"),
+    ("B (button 1)", "Deke"),
+    ("Y (button 3)", "Check"),
+    ("LB / RB", "Sprint"),
+    ("Start (button 7)", "Pause"),
+]
+IS_BROWSER = sys.platform == "emscripten"  # True under pygbag/WASM
 PICKUP_RADIUS = 20
 STEAL_RADIUS = 18
 PUCK_COOLDOWN_FRAMES = 15
@@ -249,7 +302,7 @@ class Camera:
             self.forward = Vector2(1, 0)
         self.forward = self.forward.normalize()
 
-    def follow(self, target_pos, target_facing):
+    def follow(self, target_pos, target_facing, puck_pos=None):
         desired_forward = Vector2(target_facing)
         if desired_forward.length_squared() == 0:
             desired_forward = self.forward
@@ -259,7 +312,13 @@ class Camera:
         if self.forward.length_squared() > 0:
             self.forward = self.forward.normalize()
 
-        desired_pos = Vector2(target_pos) - self.forward * CAMERA_BACK_DIST
+        back_dist = CAMERA_BACK_DIST
+        if puck_pos is not None:
+            # pull the camera back when the puck is far from the controlled
+            # skater, so more of the rink (and the far goal) stays in frame
+            puck_dist = (Vector2(puck_pos) - Vector2(target_pos)).length()
+            back_dist += clamp(puck_dist - 150, 0, 200) * 0.35
+        desired_pos = Vector2(target_pos) - self.forward * back_dist
         self.pos = self.pos * (1 - CAMERA_SMOOTH) + desired_pos * CAMERA_SMOOTH
 
     def right(self):
@@ -478,7 +537,12 @@ class Skater:
         return Vector2(attacking_goal_x, HEIGHT / 2)
 
 
-def make_teams(user_stats):
+def make_teams(user_stats, difficulty="Pro"):
+    """3 skaters + 1 goalie per side (TEAM_SKATERS skaters, goalie extra).
+    Difficulty scales only the AI (right) team: speed, shot power, steal and
+    goalie reaction (goalie save chance lives in DIFFICULTIES, used by the
+    save roll in ArcadeGame.step / step_shootout)."""
+    d = DIFFICULTIES[difficulty]
     left = []
     right = []
 
@@ -496,10 +560,10 @@ def make_teams(user_stats):
     left.append(Skater("left", RINK_LEFT + 180, HEIGHT / 2 + 100, TEAM_HOME_LIGHT, speed=2.6, shot_power=7, steal=0.4, label="CPU"))
     left.append(Skater("left", RINK_LEFT + 20, HEIGHT / 2, TEAM_HOME_DARK, speed=2.0, shot_power=0, steal=0.5, is_goalie=True, label="G"))
 
-    right.append(Skater("right", RINK_RIGHT - 150, HEIGHT / 2, TEAM_AWAY, speed=2.6, shot_power=7, steal=0.45, label="CPU"))
-    right.append(Skater("right", RINK_RIGHT - 220, HEIGHT / 2 - 100, TEAM_AWAY_LIGHT, speed=2.5, shot_power=6.5, steal=0.4, label="CPU"))
-    right.append(Skater("right", RINK_RIGHT - 220, HEIGHT / 2 + 100, TEAM_AWAY_LIGHT, speed=2.5, shot_power=6.5, steal=0.4, label="CPU"))
-    right.append(Skater("right", RINK_RIGHT - 20, HEIGHT / 2, TEAM_AWAY_DARK, speed=2.0, shot_power=0, steal=0.5, is_goalie=True, label="G"))
+    right.append(Skater("right", RINK_RIGHT - 150, HEIGHT / 2, TEAM_AWAY, speed=2.6 * d["ai_speed"], shot_power=7 * d["ai_shot"], steal=0.45 * d["ai_steal"], label="CPU"))
+    right.append(Skater("right", RINK_RIGHT - 220, HEIGHT / 2 - 100, TEAM_AWAY_LIGHT, speed=2.5 * d["ai_speed"], shot_power=6.5 * d["ai_shot"], steal=0.4 * d["ai_steal"], label="CPU"))
+    right.append(Skater("right", RINK_RIGHT - 220, HEIGHT / 2 + 100, TEAM_AWAY_LIGHT, speed=2.5 * d["ai_speed"], shot_power=6.5 * d["ai_shot"], steal=0.4 * d["ai_steal"], label="CPU"))
+    right.append(Skater("right", RINK_RIGHT - 20, HEIGHT / 2, TEAM_AWAY_DARK, speed=2.0 * d["ai_speed"], shot_power=0, steal=0.5, is_goalie=True, label="G"))
 
     return left, right
 
@@ -640,7 +704,20 @@ class ArcadeGame:
         self.active_touches = {}  # touch_id -> "joystick" or a TOUCH_BUTTONS name
         self.touch_move = Vector2(0, 0)
         self.touch_sprint = False
+        # On-screen touch controls exist only in the pygbag/browser build, or
+        # once a real touch event has been seen - never on a plain PC .exe.
+        self.touch_enabled = IS_BROWSER
 
+        # gamepad: first joystick if one is plugged in (hot-plug is picked up
+        # in _poll_gamepad); no gamepad is fine, keyboard always works
+        self.joystick = None
+        if pygame.joystick.get_count() > 0:
+            self.joystick = pygame.joystick.Joystick(0)
+            self.joystick.init()
+        self._prev_pad_buttons = set()
+
+        self.difficulty = DEFAULT_DIFFICULTY
+        self.match_number = 1
         self.start_new_game()
         self.enter_state("TITLE")
 
@@ -653,8 +730,20 @@ class ArcadeGame:
             self.ambience_channel.stop()
             self.music_channel.play(self.sounds["music"], loops=-1)
 
+    def difficulty_settings(self):
+        return DIFFICULTIES[self.difficulty]
+
+    def next_match(self):
+        """Next-match flow: difficulty steps up one level (stays at Mutant),
+        so the second match is not identical to the first."""
+        idx = DIFFICULTY_ORDER.index(self.difficulty)
+        if idx < len(DIFFICULTY_ORDER) - 1:
+            self.difficulty = DIFFICULTY_ORDER[idx + 1]
+        self.match_number += 1
+        self.start_new_game()
+
     def start_new_game(self):
-        self.left_team, self.right_team = make_teams(self.user_stats)
+        self.left_team, self.right_team = make_teams(self.user_stats, self.difficulty)
         self.all_skaters = self.left_team + self.right_team
         self.puck = Puck()
         user = self.user_skater()
@@ -662,6 +751,8 @@ class ArcadeGame:
         self.score = {"left": 0, "right": 0}
         self.period = 1
         self.time_left = PERIOD_SECONDS * FPS
+        self.shootout = None
+        self.ot_winner = None
         self.enter_state("PLAYING")
         self.message = ""
         self.message_timer = 0
@@ -675,7 +766,7 @@ class ArcadeGame:
         self.zoom_scale = 1.0
 
     def reset_positions(self, scorer_team):
-        self.left_team, self.right_team = make_teams(self.user_stats)
+        self.left_team, self.right_team = make_teams(self.user_stats, self.difficulty)
         self.all_skaters = self.left_team + self.right_team
         self.puck = Puck()
         user = self.user_skater()
@@ -731,10 +822,15 @@ class ArcadeGame:
         self.shake_strength = strength
 
     def user_skater(self):
+        for skater in self.left_team:
+            if skater.is_user:
+                return skater
         return self.left_team[0]
 
     def step(self, dt_frames=1):
         """Advance the simulation by one tick. Returns True if a goal/period/game event happened."""
+        if self.state == "SHOOTOUT":
+            return self.step_shootout()
         if self.state != "PLAYING":
             return False
 
@@ -750,9 +846,16 @@ class ArcadeGame:
             self.update_hit_particles()
             self.update_shake()
             if self.goal_replay_timer == 0:
-                self.reset_positions(self.goal_replay_team)
-                self.goal_replay_team = None
-                self.zoom_scale = 1.0
+                if self.ot_winner is not None:
+                    # golden goal in overtime ends the match outright
+                    self.ot_winner = None
+                    self.goal_replay_team = None
+                    self.zoom_scale = 1.0
+                    self.enter_state("GAME_OVER")
+                else:
+                    self.reset_positions(self.goal_replay_team)
+                    self.goal_replay_team = None
+                    self.zoom_scale = 1.0
             return True
 
         keys = pygame.key.get_pressed()
@@ -774,10 +877,26 @@ class ArcadeGame:
         move += self.touch_move
         sprint_held = sprint_held or self.touch_sprint
 
+        # gamepad (if plugged in): stick/D-pad moves, buttons act on press
+        pad_move, pad_sprint, pad_actions = self._poll_gamepad()
+        move += pad_move
+        sprint_held = sprint_held or pad_sprint
+
         user = self.user_skater()
         strafe_target = self.puck.pos if strafe_held else None
         user.update_movement(move, sprint=sprint_held, strafe_target=strafe_target)
-        self.camera.follow(user.pos, user.facing)
+        self.camera.follow(user.pos, user.facing, self.puck.pos)
+        for action in pad_actions:
+            if action == "shoot":
+                self.user_shoot()
+            elif action == "pass":
+                self.user_pass()
+            elif action == "deke":
+                self.user_deke()
+            elif action == "check":
+                self.user_check()
+            elif action == "pause":
+                self.enter_state("PAUSED")
         if user.spray_trigger:
             self.spawn_spray(user)
 
@@ -816,7 +935,7 @@ class ArcadeGame:
                 and self.puck.carrier is skater
                 and skater.shoot_cooldown == 0
                 and abs(skater.pos.x - opp_goal_x) < 260
-                and random.random() < 0.02
+                and random.random() < self.difficulty_settings()["ai_shoot_chance"]
             ):
                 resolve_shoot(skater, self.puck, opp_goal_x)
                 self.sounds["shoot"].play()
@@ -826,7 +945,7 @@ class ArcadeGame:
                 and skater.check_cooldown == 0
                 and self.puck.carrier is not None
                 and self.puck.carrier.team != skater.team
-                and random.random() < 0.015
+                and random.random() < self.difficulty_settings()["ai_check_chance"]
             ):
                 nearest_opp = min(
                     (s for s in self.all_skaters if s.team != skater.team and not s.is_goalie),
@@ -880,7 +999,7 @@ class ArcadeGame:
             for skater in self.all_skaters:
                 if skater.is_goalie and (skater.pos - self.puck.pos).length() < skater.radius + self.puck.radius + 4:
                     self.puck.save_rolled = True
-                    if random.random() < 0.55:
+                    if random.random() < self.difficulty_settings()["goalie_save"]:
                         clear_dir = Vector2(1, random.uniform(-0.4, 0.4)) if skater.team == "left" else Vector2(-1, random.uniform(-0.4, 0.4))
                         self.puck.vel = clear_dir.normalize() * 6
                         self.puck.cooldown = PUCK_COOLDOWN_FRAMES
@@ -902,6 +1021,8 @@ class ArcadeGame:
             self.sounds["crowd_cheer"].play()
             self.goal_replay_team = goal
             self.goal_replay_timer = GOAL_REPLAY_FRAMES
+            if self.period == 4:
+                self.ot_winner = goal  # golden goal: match ends after the replay
             # faceoff reset and clock countdown are deferred until the replay
             # window finishes (see the goal_replay_timer branch above)
             return True
@@ -909,21 +1030,258 @@ class ArcadeGame:
         self.time_left -= dt_frames
         if self.time_left <= 0:
             self.sounds["whistle"].play()
-            if self.period >= 3:
-                self.enter_state("GAME_OVER")
-            else:
+            if self.period < 3:
                 self.period += 1
                 self.time_left = PERIOD_SECONDS * FPS
                 self.reset_positions(None)
+            elif self.score["left"] != self.score["right"]:
+                self.enter_state("GAME_OVER")
+            elif self.period == 3:
+                # tied after 3 periods: golden-goal overtime
+                self.period = 4
+                self.time_left = OT_SECONDS * FPS
+                self.message = "OVERTIME - next goal wins!"
+                self.message_timer = FPS * 3
+                self.reset_positions(None)
+            else:
+                # overtime ended still tied: best-of-3 shootout
+                self.start_shootout()
             event_happened = True
 
         return event_happened
+
+    # ---------- overtime/shootout tie-breaker ----------
+    def start_shootout(self):
+        self.shootout = {"round": 1, "you": 0, "cpu": 0, "phase": "you",
+                         "timer": 0, "shot_taken": False, "resolved": False,
+                         "cpu_wait": 0}
+        self.enter_state("SHOOTOUT")
+        self.setup_shootout_attempt("you")
+
+    def setup_shootout_attempt(self, phase):
+        """Fresh spots for one shootout attempt. Only the shooter, the goalie
+        and the puck matter; everyone else waits at the blue line."""
+        self.left_team, self.right_team = make_teams(self.user_stats, self.difficulty)
+        self.all_skaters = self.left_team + self.right_team
+        self.puck = Puck()
+        so = self.shootout
+        if phase == "you":
+            shooter = self.user_skater()
+            shooter.pos = Vector2(WIDTH / 2, HEIGHT / 2)
+            shooter.facing = Vector2(1, 0)
+        else:
+            shooter = self.right_team[0]
+            shooter.pos = Vector2(RINK_RIGHT - 260, HEIGHT / 2)
+            shooter.facing = Vector2(-1, 0)
+        shooter.vel = Vector2(0, 0)
+        self.puck.carrier = shooter
+        self.puck.pos = shooter.pos + shooter.facing * (shooter.radius + self.puck.radius + 2)
+        for s in self.all_skaters:
+            if s is shooter or s.is_goalie:
+                continue
+            s.pos = Vector2(WIDTH / 2, RINK_TOP + 30 if s.pos.y < HEIGHT / 2 else RINK_BOTTOM - 30)
+            s.vel = Vector2(0, 0)
+        so["phase"] = phase
+        so["timer"] = FPS * 8  # 8 seconds to take the shot
+        so["shot_taken"] = False
+        so["resolved"] = False
+        so["cpu_wait"] = 0
+        self.message = "Your shot - Space to shoot!" if phase == "you" else "CPU shot..."
+        self.message_timer = FPS * 2
+
+    def step_shootout(self):
+        so = self.shootout
+        if so is None:
+            return False
+        if so["resolved"]:
+            so["timer"] -= 1
+            if so["timer"] <= 0:
+                self._advance_shootout()
+            return True
+        so["timer"] -= 1
+        if so["timer"] <= 0 and not so["shot_taken"]:
+            self._resolve_shootout_attempt(scored=False, timed_out=True)
+            return True
+
+        if so["phase"] == "you":
+            keys = pygame.key.get_pressed()
+            move = Vector2(0, 0)
+            if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+                move.x -= 1
+            if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+                move.x += 1
+            if keys[pygame.K_UP] or keys[pygame.K_w]:
+                move.y -= 1
+            if keys[pygame.K_DOWN] or keys[pygame.K_s]:
+                move.y += 1
+            pad_move, pad_sprint, pad_actions = self._poll_gamepad()
+            move += pad_move
+            user = self.user_skater()
+            user.update_movement(move, sprint=keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT] or pad_sprint)
+            self.camera.follow(user.pos, user.facing, self.puck.pos)
+            for action in pad_actions:
+                if action == "shoot":
+                    self.user_shoot()
+        else:
+            shooter = self.right_team[0]
+            if not so["shot_taken"]:
+                so["cpu_wait"] += 1
+                shooter.update_movement(Vector2(RINK_LEFT, HEIGHT / 2) - shooter.pos)
+                self.camera.follow(shooter.pos, shooter.facing, self.puck.pos)
+                if so["cpu_wait"] >= FPS:
+                    resolve_shoot(shooter, self.puck, RINK_LEFT)
+                    so["shot_taken"] = True
+                    self.sounds["shoot"].play()
+
+        for team, own_x in ((self.left_team, RINK_LEFT), (self.right_team, RINK_RIGHT)):
+            goalie = next(s for s in team if s.is_goalie)
+            opp_x = RINK_RIGHT if own_x == RINK_LEFT else RINK_LEFT
+            goalie.update_movement(ai_move_vector(goalie, self.puck, self.all_skaters, own_x, opp_x))
+
+        if self.puck.carrier is None and not self.puck.save_rolled:
+            for skater in self.all_skaters:
+                if skater.is_goalie and (skater.pos - self.puck.pos).length() < skater.radius + self.puck.radius + 4:
+                    self.puck.save_rolled = True
+                    if random.random() < self.difficulty_settings()["goalie_save"]:
+                        clear_dir = Vector2(1, random.uniform(-0.4, 0.4)) if skater.team == "left" else Vector2(-1, random.uniform(-0.4, 0.4))
+                        self.puck.vel = clear_dir.normalize() * 6
+                        self.puck.cooldown = PUCK_COOLDOWN_FRAMES
+                        self.sounds["hit"].play()
+                    break
+
+        goal = self.puck.update()
+        if goal:
+            # "left" = left team scored on the right net (your shot);
+            # "right" = right team scored on the left net (CPU shot)
+            scored = (goal == "left") if so["phase"] == "you" else (goal == "right")
+            self._resolve_shootout_attempt(scored=scored)
+            return True
+        if so["shot_taken"] and self.puck.carrier is None and self.puck.vel.length() < 0.3:
+            self._resolve_shootout_attempt(scored=False)  # saved / stopped: no goal
+        return True
+
+    def _resolve_shootout_attempt(self, scored, timed_out=False):
+        so = self.shootout
+        if so["resolved"]:
+            return
+        so["resolved"] = True
+        so["timer"] = FPS * 2  # 2s to read the result before the next attempt
+        if scored:
+            if so["phase"] == "you":
+                so["you"] += 1
+            else:
+                so["cpu"] += 1
+            self.message = "SHOOTOUT GOAL!"
+            self.sounds["goal_horn"].play()
+            self.sounds["crowd_cheer"].play()
+        else:
+            self.message = "Out of time - no goal." if timed_out else "No goal."
+            self.sounds["whistle"].play()
+        self.message_timer = FPS * 2
+
+    def _advance_shootout(self):
+        so = self.shootout
+        if so["phase"] == "you":
+            self.setup_shootout_attempt("cpu")
+            return
+        so["round"] += 1
+        played_rounds = so["round"] - 1
+        if played_rounds >= SHOOTOUT_ROUNDS and so["you"] != so["cpu"]:
+            self.enter_state("GAME_OVER")
+            return
+        self.setup_shootout_attempt("you")
+
+    def final_winner(self):
+        """'left' / 'right' / None. Regulation score decides, else shootout."""
+        if self.score["left"] != self.score["right"]:
+            return "left" if self.score["left"] > self.score["right"] else "right"
+        if self.shootout and self.shootout["you"] != self.shootout["cpu"]:
+            return "left" if self.shootout["you"] > self.shootout["cpu"] else "right"
+        return None
+
+    # ---------- gamepad ----------
+    def _poll_gamepad(self):
+        """Returns (move Vector2, sprint bool, [actions pressed this frame]).
+        A = shoot, X = pass, B = deke, Y = check, LB/RB = sprint, Start = pause.
+        No gamepad plugged in -> empty move, no actions, never an error."""
+        move = Vector2(0, 0)
+        sprint = False
+        actions = []
+        joy = self.joystick
+        if joy is None:
+            if pygame.joystick.get_count() > 0:
+                joy = pygame.joystick.Joystick(0)
+                joy.init()
+                self.joystick = joy
+            else:
+                return move, sprint, actions
+        dead = 0.25
+        ax, ay = joy.get_axis(0), joy.get_axis(1)
+        if abs(ax) > dead:
+            move.x += ax
+        if abs(ay) > dead:
+            move.y += ay
+        hx, hy = joy.get_hat(0)
+        move.x += hx
+        move.y -= hy
+        sprint = bool(joy.get_button(4) or joy.get_button(5))
+        pressed = {i for i in range(joy.get_numbuttons()) if joy.get_button(i)}
+        new = pressed - self._prev_pad_buttons
+        self._prev_pad_buttons = pressed
+        if 0 in new:
+            actions.append("shoot")
+        if 2 in new:
+            actions.append("pass")
+        if 1 in new:
+            actions.append("deke")
+        if 3 in new:
+            actions.append("check")
+        if 7 in new:
+            actions.append("pause")
+        return move, sprint, actions
 
     def user_shoot(self):
         user = self.user_skater()
         if self.puck.carrier is user and user.shoot_cooldown == 0:
             resolve_shoot(user, self.puck, RINK_RIGHT)
             self.sounds["shoot"].play()
+
+    def user_pass(self):
+        """Pass to the teammate furthest up-ice (toward the goal you attack),
+        leading them slightly so the puck arrives where they are going."""
+        user = self.user_skater()
+        if self.puck.carrier is not user:
+            return
+        teammates = [s for s in self.left_team if s is not user and not s.is_goalie]
+        if not teammates:
+            return
+        target = max(teammates, key=lambda s: s.pos.x)
+        lead = target.pos + target.vel * 6
+        direction = lead - self.puck.pos
+        if direction.length_squared() == 0:
+            return
+        self.puck.carrier = None
+        self.puck.vel = direction.normalize() * 9
+        self.puck.cooldown = PUCK_COOLDOWN_FRAMES
+        user.shoot_cooldown = 15
+
+    def switch_control(self):
+        """Switch control to the teammate (not the goalie) nearest the puck;
+        the skater you were controlling becomes CPU. Only when you do not
+        have the puck - switching mid-carry would give the puck away."""
+        if self.puck.carrier is not None and self.puck.carrier.is_user:
+            return
+        user = self.user_skater()
+        candidates = [s for s in self.left_team if s is not user and not s.is_goalie]
+        if not candidates:
+            return
+        new_user = min(candidates, key=lambda s: (s.pos - self.puck.pos).length())
+        user.is_user = False
+        user.label = "CPU"
+        new_user.is_user = True
+        new_user.label = "YOU"
+        self.message = "Switched skater!"
+        self.message_timer = FPS
 
     def user_deke(self):
         self.user_skater().try_deke()
@@ -968,6 +1326,8 @@ class ArcadeGame:
         if self.state == "GAME_OVER":
             self.start_new_game()
             return
+        if touch_id == "mouse" and not self.touch_enabled:
+            return  # on-screen touch controls live only in the browser build
         x, y = pos
         jx, jy = TOUCH_JOYSTICK_CENTER
         if (x - jx) ** 2 + (y - jy) ** 2 <= (TOUCH_JOYSTICK_RADIUS * 1.6) ** 2:
@@ -1197,14 +1557,20 @@ class ArcadeGame:
         self.screen.blit(cpu_label, (WIDTH / 2 + 30, 14))
         self.screen.blit(self.font.render("CPU", True, TEAM_AWAY), (WIDTH / 2 + 80, 24))
 
-        seconds = max(0, self.time_left // FPS)
+        if self.state == "SHOOTOUT" and self.shootout:
+            period_text = "SHOOTOUT"
+            seconds = max(0, self.shootout["timer"] // FPS)
+        else:
+            period_text = {1: "1st", 2: "2nd", 3: "3rd", 4: "OT"}[self.period]
+            seconds = max(0, self.time_left // FPS)
         clock_rect = pygame.Rect(16, 10, 90, 34)
         pygame.draw.rect(self.screen, (4, 5, 10), clock_rect, border_radius=4)
         pygame.draw.rect(self.screen, (90, 95, 110), clock_rect, 1, border_radius=4)
-        self.screen.blit(self.font.render(f"Period {self.period}/3", True, GOLD), (20, 14))
+        self.screen.blit(self.font.render(period_text, True, GOLD), (20, 14))
         self.screen.blit(self.font.render(f"{seconds:02d}s", True, WHITE), (20, 38))
+        self.screen.blit(self.small_font.render(self.difficulty, True, GOLD), (20, 50))
 
-        for p in range(1, 4):
+        for p in range(1, 5):  # 1st/2nd/3rd + OT dot
             color = GOLD if p <= self.period else (70, 70, 80)
             pygame.draw.circle(self.screen, (0, 0, 0), (150 + p * 16, 25), 6, 1)
             pygame.draw.circle(self.screen, color, (150 + p * 16, 25), 5)
@@ -1364,6 +1730,12 @@ class ArcadeGame:
             font = self.small_font if scale < 1.3 else self.font
             label = font.render(tag, True, WHITE)
             self.screen.blit(label, label.get_rect(center=(sx, top_y - 10)))
+        if skater.is_user:
+            # controlled-player marker: gold chevron above the head, so it is
+            # obvious who you control after a turnover or faceoff
+            marker_y = top_y - 16
+            pygame.draw.polygon(self.screen, GOLD, [
+                (sx, marker_y + 8), (sx - 7, marker_y - 2), (sx + 7, marker_y - 2)])
         if skater.sprinting:
             spark = self.small_font.render("*", True, GOLD)
             self.screen.blit(spark, (sx + r_px, sy - r_px * 3.4))
@@ -1459,47 +1831,149 @@ class ArcadeGame:
         pygame.draw.circle(self.screen, (70, 70, 75), (sx, sy), r_px, max(1, int(scale)))
         pygame.draw.circle(self.screen, (90, 90, 95), (sx - r_px * 0.3, sy - r_px * 0.3), max(1, r_px / 3))
 
+    def _offscreen_arrow(self, world_pos, color, label):
+        """Screen-edge arrow toward something the chase camera cannot show:
+        the puck when it is off-screen/behind the camera, and the goal you
+        are attacking when it is out of frame. Nothing is drawn while the
+        target is already visible."""
+        p = self.proj(world_pos)
+        if p is not None and 24 <= p[0] <= WIDTH - 24 and 90 <= p[1] <= HEIGHT - 24:
+            return
+        if p is not None:
+            dx, dy = p[0] - WIDTH / 2, p[1] - HEIGHT / 2
+        else:
+            rel = Vector2(world_pos) - self.camera.pos
+            dx = rel.dot(self.camera.right())
+            dy = -rel.dot(self.camera.forward)  # ahead -> up-screen, behind -> down
+        if dx == 0 and dy == 0:
+            return
+        angle = math.atan2(dy, dx)
+        cx = clamp(WIDTH / 2 + math.cos(angle) * (WIDTH / 2 - 60), 40, WIDTH - 40)
+        cy = clamp(HEIGHT / 2 + math.sin(angle) * (HEIGHT / 2 - 70), 100, HEIGHT - 40)
+        tip = (cx + math.cos(angle) * 18, cy + math.sin(angle) * 18)
+        base1 = (cx + math.cos(angle + 2.6) * 13, cy + math.sin(angle + 2.6) * 13)
+        base2 = (cx + math.cos(angle - 2.6) * 13, cy + math.sin(angle - 2.6) * 13)
+        pygame.draw.polygon(self.screen, color, [tip, base1, base2])
+        text = self.small_font.render(label, True, color)
+        self.screen.blit(text, text.get_rect(center=(cx, cy + 28)))
+
+    def draw_puck_arrow(self):
+        self._offscreen_arrow(self.puck.pos, GOLD, "PUCK")
+        self._offscreen_arrow((RINK_RIGHT, HEIGHT / 2), WHITE, "GOAL")
+
+    def draw_shootout_banner(self):
+        so = self.shootout
+        if not so:
+            return
+        phase_text = "Your shot - Space to shoot!" if so["phase"] == "you" else "CPU shot..."
+        text = self.font.render(
+            f"Shootout Round {so['round']}   YOU {so['you']} - {so['cpu']} CPU   {phase_text}",
+            True, GOLD)
+        self.screen.blit(text, text.get_rect(center=(WIDTH / 2, 84)))
+
     def draw_game_over(self):
         self.screen.fill(BLACK)
-        winner = "You win!" if self.score["left"] > self.score["right"] else (
-            "CPU wins." if self.score["right"] > self.score["left"] else "It's a tie."
-        )
-        title = self.big_font.render("Game Over", True, GOLD)
+        winner = self.final_winner()
+        if winner == "left":
+            headline = "You win!"
+        elif winner == "right":
+            headline = "CPU wins."
+        else:
+            headline = "It's a tie."
+        title = self.big_font.render("Full Time", True, GOLD)
         result = self.big_font.render(f"Final: {self.score['left']} - {self.score['right']}", True, WHITE)
-        sub = self.font.render(winner, True, WHITE)
-        self.screen.blit(title, title.get_rect(center=(WIDTH / 2, 220)))
-        self.screen.blit(result, result.get_rect(center=(WIDTH / 2, 280)))
-        self.screen.blit(sub, sub.get_rect(center=(WIDTH / 2, 320)))
-        hint = self.font.render("Press R or tap to play again, ESC to quit", True, (160, 160, 170))
-        self.screen.blit(hint, hint.get_rect(center=(WIDTH / 2, 380)))
+        sub = self.font.render(headline, True, WHITE)
+        self.screen.blit(title, title.get_rect(center=(WIDTH / 2, 180)))
+        self.screen.blit(result, result.get_rect(center=(WIDTH / 2, 240)))
+        self.screen.blit(sub, sub.get_rect(center=(WIDTH / 2, 280)))
+        y = 320
+        if self.shootout:
+            so = self.shootout
+            so_line = self.font.render(
+                f"Shootout: YOU {so['you']} - {so['cpu']} CPU ({so['round'] - 1} rounds)", True, GOLD)
+            self.screen.blit(so_line, so_line.get_rect(center=(WIDTH / 2, y)))
+            y += 30
+        detail = self.font.render(
+            f"Match {self.match_number}  -  Difficulty: {self.difficulty}  -  3 periods of {PERIOD_SECONDS}s"
+            + (" + OT + shootout" if self.period >= 4 or self.shootout else ""),
+            True, (160, 160, 170))
+        self.screen.blit(detail, detail.get_rect(center=(WIDTH / 2, y)))
+        y += 60
+        rematch = self.font.render("R - Rematch (same difficulty)", True, WHITE)
+        nxt = self.font.render("N - Next match (difficulty steps up)", True, WHITE)
+        quit_hint = self.font.render("ESC - Quit", True, (160, 160, 170))
+        self.screen.blit(rematch, rematch.get_rect(center=(WIDTH / 2, y)))
+        self.screen.blit(nxt, nxt.get_rect(center=(WIDTH / 2, y + 30)))
+        self.screen.blit(quit_hint, quit_hint.get_rect(center=(WIDTH / 2, y + 60)))
 
     def draw_title(self):
         self.screen.fill(BLACK)
         title = self.big_font.render("MUTANT HOCKEY LEAGUE", True, GOLD)
         subtitle = self.font.render("Behind-the-boards 3rd-person hockey. No refs. No mercy.", True, WHITE)
-        controls = [
-            self.font.render("WASD / Arrows: Skate", True, (160, 160, 170)),
-            self.font.render("Shift: Sprint", True, (160, 160, 170)),
-            self.font.render("Space: Shoot", True, (160, 160, 170)),
-            self.font.render("E or F: Deke", True, (160, 160, 170)),
-            self.font.render("C: Check", True, (160, 160, 170)),
-            self.font.render("Ctrl: Strafe (face the puck while moving freely)", True, (160, 160, 170)),
-            self.font.render("Touch/mouse: on-screen joystick + buttons also work", True, (160, 160, 170)),
-        ]
+        team_line = self.font.render(
+            "3v3 skaters + 1 goalie per side - you control one mutant (gold chevron).",
+            True, WHITE)
+        diff_line = self.font.render(
+            f"Difficulty: {self.difficulty}  -  press 1 Rookie, 2 Pro, 3 Mutant",
+            True, GOLD)
+        header = self.font.render("CONTROLS (locked - same as the README)", True, (160, 160, 170))
+        controls = [self.font.render(f"{key}: {action}", True, (160, 160, 170))
+                    for key, action in KEY_BINDINGS]
+        pad_line = self.small_font.render(
+            "Gamepad: left stick / D-pad skate, A shoot, X pass, B deke, Y check, LB/RB sprint, Start pause",
+            True, (160, 160, 170))
+        touch_line = self.small_font.render(
+            "On-screen touch controls appear only in the browser/pygbag build.",
+            True, (160, 160, 170))
         start_prompt = self.big_font.render("Press ENTER or tap to start", True, GOLD)
         start_prompt.set_alpha(int(150 + 105 * abs(math.sin(pygame.time.get_ticks() / 1000.0))))
 
-        self.screen.blit(title, title.get_rect(center=(WIDTH / 2, 90)))
-        self.screen.blit(subtitle, subtitle.get_rect(center=(WIDTH / 2, 135)))
+        self.screen.blit(title, title.get_rect(center=(WIDTH / 2, 56)))
+        self.screen.blit(subtitle, subtitle.get_rect(center=(WIDTH / 2, 96)))
+        self.screen.blit(team_line, team_line.get_rect(center=(WIDTH / 2, 130)))
+        self.screen.blit(diff_line, diff_line.get_rect(center=(WIDTH / 2, 158)))
+        self.screen.blit(header, header.get_rect(center=(WIDTH / 2, 190)))
         for i, line in enumerate(controls):
-            self.screen.blit(line, line.get_rect(center=(WIDTH / 2, 195 + i * 30)))
-        self.screen.blit(start_prompt, start_prompt.get_rect(center=(WIDTH / 2, 450)))
+            self.screen.blit(line, line.get_rect(center=(WIDTH / 2, 214 + i * 24)))
+        self.screen.blit(pad_line, pad_line.get_rect(center=(WIDTH / 2, 462)))
+        self.screen.blit(touch_line, touch_line.get_rect(center=(WIDTH / 2, 484)))
+        self.screen.blit(start_prompt, start_prompt.get_rect(center=(WIDTH / 2, 530)))
+
+    def draw_pause(self):
+        self.draw_rink()
+        self.draw_skaters_and_puck()
+        self.draw_hud()
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 170))
+        self.screen.blit(overlay, (0, 0))
+        title = self.big_font.render("PAUSED", True, GOLD)
+        self.screen.blit(title, title.get_rect(center=(WIDTH / 2, 100)))
+        for i, (key, action) in enumerate(KEY_BINDINGS):
+            line = self.font.render(f"{key}: {action}", True, WHITE)
+            self.screen.blit(line, line.get_rect(center=(WIDTH / 2, 150 + i * 26)))
+        pad_line = self.small_font.render(
+            "Gamepad: left stick skate, A shoot, X pass, B deke, Y check, LB/RB sprint",
+            True, (160, 160, 170))
+        self.screen.blit(pad_line, pad_line.get_rect(center=(WIDTH / 2, 430)))
+        hint = self.font.render("P - Resume    R - Restart match    ESC - Quit", True, GOLD)
+        self.screen.blit(hint, hint.get_rect(center=(WIDTH / 2, 470)))
 
     def draw(self):
         if self.state == "TITLE":
             self.draw_title()
         elif self.state == "GAME_OVER":
             self.draw_game_over()
+        elif self.state == "PAUSED":
+            self.draw_pause()
+        elif self.state == "SHOOTOUT":
+            self.draw_rink()
+            self.draw_skaters_and_puck()
+            self.draw_hit_particles()
+            self.draw_hud()
+            self.draw_puck_arrow()
+            self.draw_shootout_banner()
+            if self.touch_enabled:
+                self.draw_touch_controls()
         else:
             self.draw_rink()
             self.draw_shot_reticle()
@@ -1507,7 +1981,9 @@ class ArcadeGame:
             self.draw_skaters_and_puck()
             self.draw_hit_particles()
             self.draw_hud()
-            self.draw_touch_controls()
+            self.draw_puck_arrow()
+            if self.touch_enabled:
+                self.draw_touch_controls()
         pygame.display.flip()
 
     async def run(self):
@@ -1521,10 +1997,26 @@ class ArcadeGame:
                         running = False
                     elif self.state == "TITLE" and event.key == pygame.K_RETURN:
                         self.enter_state("PLAYING")
+                    elif self.state == "TITLE" and event.key in (pygame.K_1, pygame.K_2, pygame.K_3):
+                        self.difficulty = DIFFICULTY_ORDER[
+                            {pygame.K_1: 0, pygame.K_2: 1, pygame.K_3: 2}[event.key]]
                     elif self.state == "GAME_OVER" and event.key == pygame.K_r:
+                        self.match_number += 1
                         self.start_new_game()
-                    elif self.state == "PLAYING" and event.key == pygame.K_SPACE:
+                    elif self.state == "GAME_OVER" and event.key == pygame.K_n:
+                        self.next_match()
+                    elif self.state == "PLAYING" and event.key == pygame.K_p:
+                        self.enter_state("PAUSED")
+                    elif self.state == "PAUSED" and event.key == pygame.K_p:
+                        self.enter_state("PLAYING")
+                    elif self.state == "PAUSED" and event.key == pygame.K_r:
+                        self.start_new_game()
+                    elif self.state in ("PLAYING", "SHOOTOUT") and event.key == pygame.K_SPACE:
                         self.user_shoot()
+                    elif self.state == "PLAYING" and event.key == pygame.K_q:
+                        self.user_pass()
+                    elif self.state == "PLAYING" and event.key == pygame.K_TAB:
+                        self.switch_control()
                     elif self.state == "PLAYING" and event.key in (pygame.K_e, pygame.K_f):
                         self.user_deke()
                     elif self.state == "PLAYING" and event.key == pygame.K_c:
@@ -1536,6 +2028,7 @@ class ArcadeGame:
                 elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                     self.handle_touch_end("mouse")
                 elif event.type == pygame.FINGERDOWN:
+                    self.touch_enabled = True  # real touch seen: show touch controls
                     self.handle_touch_start((event.touch_id, event.finger_id), (event.x * WIDTH, event.y * HEIGHT))
                 elif event.type == pygame.FINGERMOTION:
                     self.handle_touch_drag((event.touch_id, event.finger_id), (event.x * WIDTH, event.y * HEIGHT))
