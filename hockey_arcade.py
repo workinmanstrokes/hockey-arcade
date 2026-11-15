@@ -14,6 +14,7 @@ import asyncio
 import math
 import random
 import sys
+from ollama_commentator import OllamaCommentator
 
 import numpy as np
 import pygame
@@ -718,11 +719,17 @@ class ArcadeGame:
 
         self.difficulty = DEFAULT_DIFFICULTY
         self.match_number = 1
+        self.commentator = OllamaCommentator()
+        self.commentator.warm_up()
         self.start_new_game()
         self.enter_state("TITLE")
 
     def enter_state(self, new_state):
         self.state = new_state
+        if new_state == "GAME_OVER":
+            self.commentary = ""
+            self.commentator.game_over_async(self.score["left"], self.score["right"],
+                                             self._commentary_setter(0), winner=self.final_winner())
         if new_state == "PLAYING":
             self.music_channel.stop()
             self.ambience_channel.play(self.sounds["crowd_ambience"], loops=-1)
@@ -756,6 +763,9 @@ class ArcadeGame:
         self.enter_state("PLAYING")
         self.message = ""
         self.message_timer = 0
+        self.commentary = ""
+        self.commentary_timer = 0
+        self.commentary_game = getattr(self, "commentary_game", 0) + 1
         self.sprays = []
         self.hit_particles = []
         self.shake_timer = 0
@@ -764,6 +774,16 @@ class ArcadeGame:
         self.goal_replay_timer = 0
         self.goal_replay_team = None
         self.zoom_scale = 1.0
+
+    def _commentary_setter(self, frames):
+        """Callback for the commentator thread; drops lines that arrive after a restart."""
+        game = self.commentary_game
+
+        def _set(line):
+            if game == self.commentary_game:
+                self.commentary = line if len(line) <= 72 else line[:72].rsplit(" ", 1)[0] + "..."
+                self.commentary_timer = frames
+        return _set
 
     def reset_positions(self, scorer_team):
         self.left_team, self.right_team = make_teams(self.user_stats, self.difficulty)
@@ -836,6 +856,8 @@ class ArcadeGame:
 
         if self.message_timer > 0:
             self.message_timer -= 1
+        if self.commentary_timer > 0:
+            self.commentary_timer -= 1
 
         if self.goal_replay_timer > 0:
             self.goal_replay_timer -= 1
@@ -1023,6 +1045,8 @@ class ArcadeGame:
             self.goal_replay_timer = GOAL_REPLAY_FRAMES
             if self.period == 4:
                 self.ot_winner = goal  # golden goal: match ends after the replay
+            self.commentator.goal_async(goal, self.score["left"], self.score["right"],
+                                        self._commentary_setter(FPS * 4))
             # faceoff reset and clock countdown are deferred until the replay
             # window finishes (see the goal_replay_timer branch above)
             return True
@@ -1593,6 +1617,16 @@ class ArcadeGame:
             self.screen.blit(backing, backing.get_rect(center=label_rect.center))
             self.screen.blit(label, label_rect)
 
+        if self.commentary_timer > 0 and self.commentary:
+            alpha = clamp(int(255 * self.commentary_timer / FPS), 0, 255)
+            quip = self.font.render(self.commentary, True, WHITE)
+            quip.set_alpha(alpha)
+            quip_rect = quip.get_rect(center=(WIDTH / 2, HEIGHT / 2 - 12))
+            backing = pygame.Surface((quip_rect.width + 28, quip_rect.height + 12), pygame.SRCALPHA)
+            backing.fill((4, 5, 10, int(180 * alpha / 255)))
+            self.screen.blit(backing, backing.get_rect(center=quip_rect.center))
+            self.screen.blit(quip, quip_rect)
+
         self.draw_stamina_bar()
 
     def draw_stamina_bar(self):
@@ -1887,6 +1921,10 @@ class ArcadeGame:
         self.screen.blit(result, result.get_rect(center=(WIDTH / 2, 240)))
         self.screen.blit(sub, sub.get_rect(center=(WIDTH / 2, 280)))
         y = 320
+        if self.commentary:
+            quip = self.font.render(self.commentary, True, GOLD)
+            self.screen.blit(quip, quip.get_rect(center=(WIDTH / 2, y)))
+            y += 36
         if self.shootout:
             so = self.shootout
             so_line = self.font.render(

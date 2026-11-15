@@ -182,3 +182,9 @@ have confirmed.
 Free prototype for now: PyInstaller `.exe` and pygbag web build, distributed
 via itch.io (the existing upload path). No store listing, price, or
 monetization is set up — that decision comes after the playtest milestone.
+## AI commentary (optional)
+
+If [Ollama](https://ollama.com) is running on this machine with the `qwen2.5-coder:3b` model
+(`ollama pull qwen2.5-coder:3b`), the game shows a generated one-line call after each goal and at
+the final whistle. Without Ollama, and in the browser build, the game plays exactly as before.
+The model and timeout are set at the top of `ollama_commentator.py`.
