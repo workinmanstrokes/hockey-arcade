@@ -1,0 +1,47 @@
+{
+  "skills": {
+    "game-ai": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "f8e19076e9f79447fc94b553c656d15e8461e21d896e7d22b53c45a18c6e6bc6",
+      "skillPath": "skills/disciplines/game-ai/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "game-feel": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "46e1d4adef01ae2b63aa69ca6faa41d1830da3088a04f6655eeb1bc29e6c7cb2",
+      "skillPath": "skills/disciplines/game-feel/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "game-ui-ux": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "0fb4cfd34e6781c2c87e1756f2ddf6e6374d498edffb288cbb195fea04fee39f",
+      "skillPath": "skills/disciplines/game-ui-ux/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "input-systems": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "cd3ba91871c053ef9847837024f83eb9153d3d44af8f830bb77b74a714da502e",
+      "skillPath": "skills/disciplines/input-systems/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "physics-tuning": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "0fa871a891dffab28e1a04e55e9f9f3caadfebfe143cc431f0b36faeb70bbd10",
+      "skillPath": "skills/disciplines/physics-tuning/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    },
+    "pygame-core": {
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "ec1a9e03011f4d0d0f4b0986f19b48abfce595c10568c36321e90246d6f38766",
+      "skillPath": "skills/other-engines/pygame-core/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
