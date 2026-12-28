@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta
+      name="description"
+      content="Hockey Arcade 2026 — Next-Gen 3D WebGL2 Ice Hockey with Dynamic Ice Carving, Bloom, Charged Slapshots, One-Timers, Overdrive, Nexus Cup & Daily Challenges"
+    />
+    <meta name="theme-color" content="#06b6d4" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <title>Hockey Arcade 2026 — Nexus Ice League</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="arena-canvas-wrap"></div>
+
+    <!-- LIVE IN-GAME BROADCAST HUD -->
+    <div id="hud-layer" class="hidden">
+      <!-- Top Broadcast Scorebug -->
+      <div class="scorebug-wrap">
+        <div class="scorebug">
+          <div class="sb-team" id="sb-home-box">
+            <span class="sb-abbr" id="sb-home-abbr">DET</span>
+            <span class="sb-sog" id="sb-home-sog">0 SOG</span>
+            <span class="sb-score" id="sb-home-score">0</span>
+          </div>
+
+          <div class="sb-center">
+            <div class="sb-period" id="sb-period">1ST</div>
+            <div class="sb-clock" id="sb-clock">01:00</div>
+            <div class="sb-mode-tag" id="sb-mode-tag">PRO</div>
+          </div>
+
+          <div class="sb-team sb-away" id="sb-away-box">
+            <span class="sb-score" id="sb-away-score">0</span>
+            <span class="sb-sog" id="sb-away-sog">0 SOG</span>
+            <span class="sb-abbr" id="sb-away-abbr">MUT</span>
+          </div>
+        </div>
+
+        <!-- Quick Toolbar Pills -->
+        <div class="hud-pills">
+          <button id="btn-cam" class="hud-pill" title="Cycle Camera Angle (V)">
+            CAM: <span id="cam-label">BROADCAST</span> [V]
+          </button>
+          <button id="btn-mute" class="hud-pill" title="Mute / Unmute Audio (M)">🔊 [M]</button>
+          <button id="btn-pause" class="hud-pill" title="Pause Match (P)">⏸ [P]</button>
+        </div>
+      </div>
+
+      <!-- Goal / Replay / Event Broadcast Banner -->
+      <div id="goal-banner" class="goal-banner hidden">
+        <div class="goal-kicker" id="goal-kicker">LIGHT THE LAMP • INSTANT REPLAY</div>
+        <div class="goal-headline" id="goal-headline">GOAL!</div>
+        <div class="goal-meta" id="goal-meta">#91 • 132 MPH SLAPSHOT</div>
+        <div class="goal-skip">Slow-Motion Goal Cam • Press [SPACE] to Skip</div>
+      </div>
+
+      <!-- AI / Broadcast Announcer Ticker -->
+      <div id="callout-toast" class="callout-toast hidden">
+        <span class="callout-badge" id="callout-badge">LIVE MIC</span>
+        <span id="callout-text">PUCK DROP AT NEXUS ARENA!</span>
+      </div>
+
+      <!-- Bottom-Left Stamina + Overdrive + Controls Strip -->
+      <div class="hud-bottom-left">
+        <div class="meters-row">
+          <div class="meter-card">
+            <div class="meter-top">
+              <span>STAMINA</span>
+              <span id="stamina-pct">100%</span>
+            </div>
+            <div class="meter-track">
+              <div id="stamina-fill" class="meter-fill stamina"></div>
+            </div>
+          </div>
+
+          <div class="meter-card overdrive-card" id="overdrive-card">
+            <div class="meter-top">
+              <span>⚡ OVERDRIVE [X]</span>
+              <span id="overdrive-pct">0%</span>
+            </div>
+            <div class="meter-track">
+              <div id="overdrive-fill" class="meter-fill overdrive"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <span><b>WASD/Arrows</b> Skate</span>
+          <span><b>Shift</b> Sprint</span>
+          <span><b>Space</b> Tap=Wrist / Hold=Slap / One-Timer</span>
+          <span><b>Q</b> Pass / Call Pass</span>
+          <span><b>E</b> Spin Deke</span>
+          <span><b>C</b> Hit</span>
+          <span><b>R</b> Poke</span>
+          <span><b>Tab</b> Switch</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Right Live 2026 Ice Radar Minimap -->
+      <div class="radar-card">
+        <canvas id="radar-canvas" width="210" height="108"></canvas>
+      </div>
+
+      <!-- Touch Controls for Mobile / Touch Mode -->
+      <div id="touch-layer" class="touch-layer hidden">
+        <div id="touch-stick-zone" class="touch-stick-zone">
+          <div id="touch-stick-knob" class="touch-stick-knob"></div>
+        </div>
+        <div class="touch-btns">
+          <button data-act="pass" class="t-btn t-cyan">PASS</button>
+          <button data-act="deke" class="t-btn t-purple">DEKE</button>
+          <button data-act="check" class="t-btn t-amber">HIT</button>
+          <button data-act="shoot" class="t-btn t-gold">SHOOT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2026 MAIN MENU HUB OVERLAY (WITH LIVE 3D EXHIBITION IN BACKGROUND!) -->
+    <div id="menu-overlay" class="overlay-screen">
+      <div class="menu-shell">
+        <div class="menu-header">
+          <div>
+            <div class="edition-chip">2026 NEXT-GEN 3D WEBGL2 ENGINE • LIVE AI COMMENTARY</div>
+            <h1 class="game-logo">HOCKEY ARCADE <span>2026</span></h1>
+            <p class="game-sub">
+              Real-Time 3D Specular Ice • Dynamic Blade Scarring • Charged Slapshots • One-Timers • Overdrive Surge
+            </p>
+          </div>
+          <div class="career-pills">
+            <div class="stat-pill">🏆 NEXUS CUPS: <b id="stat-cups">0</b></div>
+            <div class="stat-pill">🔥 DAILY STREAK: <b id="stat-streak">0</b></div>
+            <div class="stat-pill">🥅 GOALS: <b id="stat-goals">0</b></div>
+          </div>
+        </div>
+
+        <!-- Mode Tabs -->
+        <div class="mode-tabs">
+          <button class="mode-tab active" data-mode="quick">⚡ QUICK MATCH</button>
+          <button class="mode-tab" data-mode="cup">🏆 2026 NEXUS CUP</button>
+          <button class="mode-tab" data-mode="daily">📅 DAILY CHALLENGE</button>
+          <button class="mode-tab" data-mode="shootout">🎯 SHOOTOUT DUEL</button>
+        </div>
+
+        <!-- Daily Challenge Banner (shown when daily tab active) -->
+        <div id="daily-panel" class="daily-banner hidden">
+          <div>
+            <div class="daily-tag" id="daily-date-tag">TODAY'S LIVE CHALLENGE</div>
+            <h3 id="daily-title">DETROIT vs TOKYO</h3>
+            <p id="daily-desc">Modifier details</p>
+          </div>
+          <div id="daily-status-badge" class="daily-badge">UNCOMPLETED TODAY</div>
+        </div>
+
+        <!-- Nexus Cup Bracket Progress (shown when cup tab active) -->
+        <div id="cup-panel" class="cup-banner hidden">
+          <div class="cup-step" id="cup-step-0">1. QUARTERFINALS</div>
+          <div class="cup-arrow">➔</div>
+          <div class="cup-step" id="cup-step-1">2. SEMIFINALS</div>
+          <div class="cup-arrow">➔</div>
+          <div class="cup-step" id="cup-step-2">3. NEXUS CUP FINAL</div>
+        </div>
+
+        <!-- Team & Match Configurator -->
+        <div id="matchup-grid" class="matchup-grid">
+          <div class="team-card">
+            <div class="card-label">YOUR FRANCHISE (HOME)</div>
+            <div class="team-Cycle">
+              <button id="home-prev" class="nav-arrow">◀</button>
+              <div class="team-info">
+                <div class="team-swatch" id="home-swatch">DET</div>
+                <div>
+                  <div class="team-city" id="home-city">DETROIT</div>
+                  <div class="team-name" id="home-name">CYBER VIPERS</div>
+                  <div class="team-arch" id="home-arch">All-Around Elite</div>
+                </div>
+              </div>
+              <button id="home-next" class="nav-arrow">▶</button>
+            </div>
+            <div id="home-bars" class="stat-bars"></div>
+          </div>
+
+          <div class="vs-column">
+            <div class="vs-circle">VS</div>
+            <div class="config-group">
+              <label>DIFFICULTY</label>
+              <div class="seg-row" id="diff-row">
+                <button data-diff="Rookie">Rookie</button>
+                <button data-diff="Pro" class="active">Pro</button>
+                <button data-diff="AllStar">All-Star</button>
+                <button data-diff="Mutant2026">Mutant</button>
+              </div>
+            </div>
+            <div class="config-group">
+              <label>PLAYERS</label>
+              <div class="seg-row" id="players-row">
+                <button data-players="1p" class="active">1P vs CPU</button>
+                <button data-players="2p-versus">2P Versus</button>
+                <button data-players="2p-coop">2P Co-Op</button>
+              </div>
+            </div>
+            <div class="config-group">
+              <label>CAMERA</label>
+              <div class="seg-row" id="cam-row">
+                <button data-cam="broadcast" class="active">Broadcast</button>
+                <button data-cam="action">Ice Action</button>
+                <button data-cam="chase">3P Chase</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="team-card">
+            <div class="card-label">OPPONENT (AWAY)</div>
+            <div class="team-Cycle">
+              <button id="away-prev" class="nav-arrow">◀</button>
+              <div class="team-info">
+                <div class="team-swatch" id="away-swatch">MUT</div>
+                <div>
+                  <div class="team-city" id="away-city">WASTELAND</div>
+                  <div class="team-name" id="away-name">MUTANT SKULLS</div>
+                  <div class="team-arch" id="away-arch">Mutant Chaos</div>
+                </div>
+              </div>
+              <button id="away-next" class="nav-arrow">▶</button>
+            </div>
+            <div id="away-bars" class="stat-bars"></div>
+          </div>
+        </div>
+
+        <div class="menu-footer">
+          <div class="gamepad-hint">
+            🎮 Xbox / PlayStation Gamepad Ready • P2 Versus: Arrows + Right Shift / Enter (or Gamepad #2)
+          </div>
+          <button id="btn-drop-puck" class="drop-puck-btn">▶ DROP THE PUCK [ENTER]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAUSE MODAL -->
+    <div id="pause-overlay" class="overlay-screen hidden">
+      <div class="modal-box">
+        <h2>MATCH PAUSED</h2>
+        <div class="key-grid">
+          <div><b>WASD / Left Stick</b><span>Skate & Aim Shots</span></div>
+          <div><b>Shift / LB-RB</b><span>Sprint Hustle</span></div>
+          <div><b>Tap Space / A</b><span>Quick Wrist Shot</span></div>
+          <div><b>Hold Space / A</b><span>Wind-Up 140 MPH Slapshot</span></div>
+          <div><b>Q / X</b><span>Lead Pass / Call for Pass</span></div>
+          <div><b>Space on Pass</b><span>Blistering One-Timer!</span></div>
+          <div><b>E or F / B</b><span>360° Spin-O-Rama Deke</span></div>
+          <div><b>C / Y &amp; R</b><span>Body Check (C) • Poke Check (R)</span></div>
+          <div><b>Tab • Ctrl • X</b><span>Switch (Tab) • Strafe (Ctrl) • Overdrive (X)</span></div>
+          <div><b>V</b><span>Cycle 4 Pro Camera Angles</span></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-resume" class="drop-puck-btn">RESUME [P]</button>
+          <button id="btn-restart" class="sec-btn">RESTART [R]</button>
+          <button id="btn-quit-menu" class="sec-btn">MAIN MENU [ESC]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FULL-TIME / BOX SCORE MODAL -->
+    <div id="gameover-overlay" class="overlay-screen hidden">
+      <div class="modal-box">
+        <div class="edition-chip" id="go-kicker">FINAL HORN</div>
+        <h2 id="go-headline">VICTORY!</h2>
+        <div class="final-scoreline" id="go-scoreline">DET 4 — 2 MUT</div>
+        <p id="go-sub" class="go-sub"></p>
+
+        <div class="boxscore-table">
+          <div class="bs-row bs-head">
+            <span id="bs-home-name">HOME</span>
+            <span>STAT</span>
+            <span id="bs-away-name">AWAY</span>
+          </div>
+          <div class="bs-row">
+            <b id="bs-home-shots">0</b>
+            <span>SHOTS ON GOAL</span>
+            <b id="bs-away-shots">0</b>
+          </div>
+          <div class="bs-row">
+            <b id="bs-home-hits">0</b>
+            <span>BODY CHECKS</span>
+            <b id="bs-away-hits">0</b>
+          </div>
+          <div class="bs-row">
+            <b id="bs-home-1t">0</b>
+            <span>ONE-TIMERS</span>
+            <b id="bs-away-1t">0</b>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-next-action" class="drop-puck-btn">PLAY AGAIN [ENTER]</button>
+          <button id="btn-go-menu" class="sec-btn">MAIN MENU [M]</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

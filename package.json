@@ -1,0 +1,18 @@
+{
+  "name": "mutant-hockey-league-2026",
+  "version": "2.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Hockey Arcade 2026 — Next-Gen 3D WebGL2 Ice Hockey with Dynamic Reflections, Bloom, Skill-Stick Slapshots, One-Timers, Overdrive, Nexus Cup & Daily Challenges",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
