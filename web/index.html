@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="Hockey Arcade 2026 — Next-Gen 3D WebGL2 Ice Hockey with Dynamic Ice Carving, Bloom, Charged Slapshots, One-Timers, Overdrive, Nexus Cup & Daily Challenges"
@@ -10,8 +10,8 @@
     <meta name="theme-color" content="#06b6d4" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <title>Hockey Arcade 2026 — Nexus Ice League</title>
-    <script type="module" crossorigin src="./assets/index-AZ1VIYSa.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-d5IsK06V.css">
+    <script type="module" crossorigin src="./assets/index-CIxxsn4v.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Hp65BfuO.css">
   </head>
   <body>
     <div id="arena-canvas-wrap"></div>
@@ -45,8 +45,8 @@
           <button id="btn-cam" class="hud-pill" title="Cycle Camera Angle (V)">
             CAM: <span id="cam-label">BROADCAST</span> [V]
           </button>
-          <button id="btn-mute" class="hud-pill" title="Mute / Unmute Audio (M)">🔊 [M]</button>
-          <button id="btn-pause" class="hud-pill" title="Pause Match (P)">⏸ [P]</button>
+          <button id="btn-mute" class="hud-pill" title="Mute / Unmute Audio (M)" aria-label="Mute or unmute audio">🔊 [M]</button>
+          <button id="btn-pause" class="hud-pill" title="Pause Match (P)" aria-label="Pause match">⏸ [P]</button>
         </div>
       </div>
 
@@ -169,7 +169,7 @@
           <div class="team-card">
             <div class="card-label">YOUR FRANCHISE (HOME)</div>
             <div class="team-Cycle">
-              <button id="home-prev" class="nav-arrow">◀</button>
+              <button id="home-prev" class="nav-arrow" aria-label="Previous home team">◀</button>
               <div class="team-info">
                 <div class="team-swatch" id="home-swatch">DET</div>
                 <div>
@@ -178,7 +178,7 @@
                   <div class="team-arch" id="home-arch">All-Around Elite</div>
                 </div>
               </div>
-              <button id="home-next" class="nav-arrow">▶</button>
+              <button id="home-next" class="nav-arrow" aria-label="Next home team">▶</button>
             </div>
             <div id="home-bars" class="stat-bars"></div>
           </div>
@@ -215,7 +215,7 @@
           <div class="team-card">
             <div class="card-label">OPPONENT (AWAY)</div>
             <div class="team-Cycle">
-              <button id="away-prev" class="nav-arrow">◀</button>
+              <button id="away-prev" class="nav-arrow" aria-label="Previous away team">◀</button>
               <div class="team-info">
                 <div class="team-swatch" id="away-swatch">MUT</div>
                 <div>
@@ -224,7 +224,7 @@
                   <div class="team-arch" id="away-arch">Mutant Chaos</div>
                 </div>
               </div>
-              <button id="away-next" class="nav-arrow">▶</button>
+              <button id="away-next" class="nav-arrow" aria-label="Next away team">▶</button>
             </div>
             <div id="away-bars" class="stat-bars"></div>
           </div>
