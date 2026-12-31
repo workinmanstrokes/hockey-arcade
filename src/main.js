@@ -1017,6 +1017,22 @@ class HockeyGame2026 {
       const rawZ = mz;
       mx = -rawZ;
       mz = rawX;
+    } else if (this.cameraMode === 'chase') {
+      let fx = this.camLook.x - this.camPos.x;
+      let fz = this.camLook.z - this.camPos.z;
+      let len = Math.hypot(fx, fz);
+      if (len < 0.001) {
+        const sk = this._getControlledSkater(slot);
+        fx = sk ? sk.fx : 1;
+        fz = sk ? sk.fz : 0;
+        len = Math.hypot(fx, fz) || 1;
+      }
+      fx /= len;
+      fz /= len;
+      const rawX = mx;
+      const rawZ = mz;
+      mx = fx * -rawZ - fz * rawX;
+      mz = fz * -rawZ + fx * rawX;
     }
 
     return {
@@ -1188,7 +1204,7 @@ class HockeyGame2026 {
       if (this.state === 'MENU') {
         this._resetFaceoffPositions();
       } else if (this.state === 'SHOOTOUT') {
-        this._resolveShootoutGoal(true);
+        this._resolveShootoutGoal(puckEvt.scoringTeam === this.shootoutState?.turn);
       } else if (this.state === 'PLAYING') {
         this._onGoalScored(puckEvt.scoringTeam, puckEvt.side, puckEvt.topShelf);
       }
