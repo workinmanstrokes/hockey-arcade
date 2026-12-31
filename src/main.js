@@ -408,6 +408,7 @@ class HockeyGame2026 {
     );
 
     stickZone.addEventListener('pointerdown', (e) => {
+      if (stickTouchId !== null) return;
       stickTouchId = e.pointerId;
       stickZone.setPointerCapture(e.pointerId);
     });
@@ -446,12 +447,28 @@ class HockeyGame2026 {
         else if (act === 'deke') this._onDeke('p1');
         else if (act === 'check') this._onBodyCheck('p1');
       });
-      btn.addEventListener('pointerup', () => {
+      const releaseTouchBtn = () => {
         if (act === 'shoot' && this.p1SpaceHeld) {
           this.p1SpaceHeld = false;
           this._onShootRelease('p1');
         }
-      });
+      };
+      btn.addEventListener('pointerup', releaseTouchBtn);
+      btn.addEventListener('pointercancel', releaseTouchBtn);
+      btn.addEventListener('pointerleave', releaseTouchBtn);
+    });
+
+    const resetInputs = () => {
+      this.keys.clear();
+      this.p1SpaceHeld = false;
+      this.p2ShootHeld = false;
+      stickTouchId = null;
+      this.touchMove = { x: 0, z: 0 };
+      stickKnob.style.transform = 'translate(0,0)';
+    };
+    window.addEventListener('blur', resetInputs);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) resetInputs();
     });
   }
 
