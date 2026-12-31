@@ -499,6 +499,14 @@ export function stepPuckPhysics(puck, dt, arena, fx, sound) {
       puck.z = Math.sign(puck.z) * (RINK.GOAL_HALF_Z + 0.33);
       puck.vz *= -0.65;
     }
+    if (Math.abs(puck.z) < RINK.GOAL_HALF_Z && puck.y < RINK.GOAL_HEIGHT) {
+      const crossedBackFromOutside =
+        sgn < 0 ? prevX < backX && puck.x >= backX : prevX > backX && puck.x <= backX;
+      if (crossedBackFromOutside || (Math.abs(puck.x - backX) <= 0.32 && sgn * puck.vx < 0)) {
+        puck.x = backX + sgn * 0.33;
+        puck.vx *= -0.65;
+      }
+    }
   }
 
   // Curved perimeter rink boards bounce
